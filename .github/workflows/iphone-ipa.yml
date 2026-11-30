@@ -1,0 +1,68 @@
+name: PhoneBox iPhone IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/iphone-ipa.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Run tests
+        run: swift test --package-path ios/PhoneBox/PhoneBoxKit
+
+      - name: Generate Xcode project
+        working-directory: ios/PhoneBox
+        run: xcodegen generate
+
+      - name: Build iPhone ARM64
+        working-directory: ios/PhoneBox
+        run: |
+          xcodebuild \
+            -project PhoneBox.xcodeproj \
+            -scheme PhoneBox \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            ARCHS=arm64 \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package IPA
+        working-directory: ios/PhoneBox
+        run: |
+          set -euo pipefail
+          app="build/Build/Products/Release-iphoneos/PhoneBox.app"
+          test -f "$app/Info.plist"
+          test -f "$app/www/index.html"
+          test -f "$app/www/main.js"
+          mkdir -p dist/Payload
+          ditto "$app" dist/Payload/PhoneBox.app
+          cd dist
+          zip -qry PhoneBox.ipa Payload
+          unzip -tq PhoneBox.ipa
+          shasum -a 256 PhoneBox.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhoneBox-iOS15
+          path: ios/PhoneBox/dist/PhoneBox.ipa
+          if-no-files-found: error
+          retention-days: 7
